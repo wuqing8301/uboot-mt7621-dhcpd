@@ -13,6 +13,7 @@
 #include <linux/libfdt.h>
 #include <linux/ctype.h>
 #include <malloc.h>
+#include <net.h>
 #include <net/tcp.h>
 #include <net/httpd.h>
 #include <net/mtk_dhcpd.h>
@@ -39,6 +40,31 @@ static u32 upload_data_id;
 static const void *upload_data;
 static size_t upload_size;
 static int upgrade_success;
+
+enum upgrade_state {
+	UPGRADE_EMPTY,
+	UPGRADE_READY,
+	UPGRADE_SUCCEEDED,
+	UPGRADE_FAILED,
+};
+
+static enum upgrade_state upgrade_state;
+static u32 upload_generation;
+
+struct result_session {
+	u32 generation;
+	bool success;
+};
+
+static void reset_upload_state(void)
+{
+	upload_generation++;
+	upload_data = NULL;
+	upload_size = 0;
+	upload_data_id = 0;
+	upgrade_state = UPGRADE_EMPTY;
+	upgrade_success = 0;
+}
 
 static void not_found_handler(enum httpd_uri_handler_status status,
 	struct httpd_request *request,
@@ -136,6 +162,9 @@ static void upload_handler(enum httpd_uri_handler_status status,
 	if (status != HTTP_CB_NEW)
 		return;
 
+	/* A new attempt invalidates both cached results and old close callbacks. */
+	reset_upload_state();
+
 	response->status = HTTP_RESP_STD;
 	response->info.code = 200;
 	response->info.connection_close = 1;
@@ -190,9 +219,12 @@ fail:
 	return;
 
 done:
+	if (!fw->size)
+		goto fail;
 	upload_data_id = upload_id;
 	upload_data = fw->data;
 	upload_size = fw->size;
+	upgrade_state = UPGRADE_READY;
 
 	md5((u8 *)fw->data, fw->size, md5_sum);
 	for (i = 0; i < 16; i++) {
@@ -305,9 +337,24 @@ static void result_handler(enum httpd_uri_handler_status status,
 	struct httpd_response *response)
 {
 	int ret = -1;
+	struct result_session *session;
 
 	if (status == HTTP_CB_NEW) {
-		if (upload_data_id == upload_id) {
+		session = calloc(1, sizeof(*session));
+		if (!session) {
+			response->status = HTTP_RESP_STD;
+			response->info.code = 503;
+			response->info.connection_close = 1;
+			response->info.content_type = "text/plain";
+			response->data = "busy";
+			response->size = strlen(response->data);
+			return;
+		}
+		response->session_data = session;
+		session->generation = upload_generation;
+
+		/* Flash once per upload. Retries return the cached terminal result. */
+		if (upgrade_state == UPGRADE_READY && upload_data_id == upload_id) {
 			switch (fw_type) {
 			case FAILSAFE_FW_INITRAMFS:
 				ret = 0;
@@ -328,34 +375,35 @@ static void result_handler(enum httpd_uri_handler_status status,
 			}
 		}
 
-		/* invalidate upload identifier */
-		upload_data_id = rand();
-
-		upgrade_success = !ret;
+		if (upgrade_state == UPGRADE_READY) {
+			upgrade_state = ret ? UPGRADE_FAILED : UPGRADE_SUCCEEDED;
+			upgrade_success = !ret;
+		}
+		session->success = upgrade_state == UPGRADE_SUCCEEDED;
 
 		response->status = HTTP_RESP_STD;
 		response->info.code = 200;
 		response->info.connection_close = 1;
 		response->info.content_type = "text/plain";
-		response->data = upgrade_success ? "success" : "failed";
+		response->data = session->success ? "success" : "failed";
 		response->size = strlen(response->data);
 
 		return;
 	}
 
 	if (status == HTTP_CB_CLOSED) {
-		if (upgrade_success) {
-			/*
-			 * Force-reset all TCP connections and reboot immediately.
-			 * tcp_close_all_conn() uses graceful FIN close, which
-			 * may never complete if the browser client is already
-			 * waiting on the JS side.  Without this direct reset
-			 * call, net_loop(TCP) never exits and the reset in
-			 * do_httpd() is unreachable.
+		session = response->session_data;
+		if (!session)
+			return;
+		if (session->success && session->generation == upload_generation &&
+		    upgrade_state == UPGRADE_SUCCEEDED && upload_data_id == upload_id) {
+			/* Finish outside TCP's close callback: avoid recursive cleanup,
+			 * and let do_httpd boot initramfs instead of resetting it away.
 			 */
-			tcp_close_all_conn();
-			do_reset(NULL, 0, 0, NULL);
+			net_set_state(NETLOOP_SUCCESS);
 		}
+		response->session_data = NULL;
+		free(session);
 	}
 }
 
@@ -392,6 +440,8 @@ static void not_found_handler(enum httpd_uri_handler_status status,
 int start_web_failsafe(void)
 {
 	struct httpd_instance *inst;
+
+	reset_upload_state();
 
 	inst = httpd_find_instance(80);
 	if (inst)
@@ -457,7 +507,7 @@ static int do_httpd(cmd_tbl_t *cmdtp, int flag, int argc,
 	int ret;
 
 	printf("\nWeb failsafe UI started\n");
-	
+
 	ret = start_web_failsafe();
 
 	if (upgrade_success) {

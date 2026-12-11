@@ -2,6 +2,26 @@
 
 For binary simulation results and commands, see [Unicorn emulator checks](mt7621-emulator.md).
 
+## Web result retry fix
+
+`archive/web-fix/u-boot-re-cp-02-web-fix.bin` fixes duplicate `/result` requests:
+the first query performs the upgrade and caches its outcome; subsequent queries
+return that same outcome without writing Flash again. Successful response close
+callbacks finish the network loop, allowing `do_httpd` to reboot (or boot the
+uploaded initramfs) outside TCP cleanup. A new upload invalidates older sessions.
+
+This image is 213,511 bytes (`0x34207`), CRC32 `5e1d1eeb`, SHA256
+`3ff7fc73715707488998495e0854c47ac1c63ab1ad9d681d6ba99179fdc999ca`.
+TPL and the embedded SPL payload match the previous modern-UI image byte for byte.
+Button handling is unchanged: use `bootcmd=mtkautoboot` for Reset/WPS recovery.
+The host handler regression tests and Unicorn main-stage checks passed.
+The user also confirmed successful on-device testing of this Web fix.
+
+Run the handler tests with `python3 tools/test_failsafe_result.py`. They compile
+the production upload/result functions with Flash/network test doubles and cover
+duplicate success/failure queries, stale close callbacks, empty uploads, initramfs,
+and allocation failure. They do not simulate HTTP packets or physical Flash.
+
 The board profile now explicitly disables `FAILSAFE_LEGACY_MODE` and
 `FAILSAFE_LEGACY_UI`, selecting the repository's modern HTML/JS/CSS interface
 and backup support. The original 195,696-byte image used the template's legacy
