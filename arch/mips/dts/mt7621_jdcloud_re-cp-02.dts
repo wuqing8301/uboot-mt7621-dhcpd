@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * JDCloud RE-CP-02, using this tree's MT7621 U-Boot bindings.
+ * Hardware reference: OpenWrt target/linux/ramips/dts/
+ * mt7621_jdcloud_re-cp-02.dts (v25.12.2).
+ * Recovery buttons/LEDs are driven by the board's Kconfig GPIO settings.
+ */
+#include "mt7621_nor_template.dts"
+
+/ {
+	model = "JDCloud RE-CP-02";
+	compatible = "jdcloud,re-cp-02", "mediatek,mt7621-soc";
+};
+
+&state_default {
+	/* GPIO6/7/8: active-low red/blue/green status LEDs. */
+	uart3 {
+		groups = "uart3";
+		function = "gpio";
+	};
+};
+
+&spi {
+	spi-max-frequency = <10000000>;
+
+	spi-flash@0 {
+		spi-max-frequency = <10000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "u-boot";
+				reg = <0x0 0x40000>;
+			};
+
+			partition@40000 {
+				label = "u-boot-env";
+				reg = <0x40000 0x10000>;
+			};
+
+			partition@50000 {
+				label = "factory";
+				reg = <0x50000 0x40000>;
+				read-only;
+			};
+
+			partition@90000 {
+				label = "firmware";
+				reg = <0x90000 0xf70000>;
+			};
+		};
+	};
+};
+
+&xhci {
+	status = "disabled";
+};

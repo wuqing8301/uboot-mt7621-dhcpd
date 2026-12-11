@@ -1,8 +1,11 @@
 #!/bin/bash
 
+set -e
+cd "$(dirname "$0")"
+
 # toolchain path
-Toolchain=$(cd ../openwrt*/toolchain-mipsel*/bin; pwd)'/mipsel-openwrt-linux-'
-Staging=${Toolchain%/toolchain-*}
+Toolchain=${CROSS_COMPILE:-$(cd ../openwrt*/toolchain-mipsel*/bin; pwd)'/mipsel-openwrt-linux-'}
+Staging=${STAGING_DIR:-${Toolchain%/toolchain-*}}
 
 echo "======================================================================"
 echo "Checking environment..."
@@ -206,6 +209,17 @@ fi
 BOARD_INFO="${BOARD_NAME:-${BOARD_MODEL:-custom-board}}"
 BOARD_TAG=$(echo "${BOARD_INFO}" | tr ' /\\:' '____' | tr -cd '[:alnum:]_.-')
 
+if [ "${BOARD_NAME}" = "jdcloud_re-cp-02" ]; then
+	if [ "$1" != NOR ] || [ "$2" != '256k(u-boot),64k(u-boot-env),256k(factory),-(firmware)' ] ||
+	   [ "$3" != 0x90000 ]; then
+		echo "RE-CP-02 requires the stock NOR partition layout and offset 0x90000"
+		exit 1
+	fi
+	sed -i '/^CONFIG_DEFAULT_DEVICE_TREE=/d' "${DEFCONFIG}"
+	sed -i '/^CONFIG_FAILSAFE_LEGACY_MODE=/d' "${DEFCONFIG}"
+	cat configs-mt7621/jdcloud_re-cp-02.config >> "${DEFCONFIG}"
+fi
+
 echo "======================================================================"
 echo "Building..."
 echo "======================================================================"
@@ -214,6 +228,11 @@ make mt7621_build_defconfig
 make clean
 make CROSS_COMPILE=${Toolchain} STAGING_DIR=${Staging} -j$(nproc) all
 make savedefconfig
+if [ "${BOARD_NAME}" = "jdcloud_re-cp-02" ] &&
+   [ "$(stat -c%s u-boot-mt7621.bin)" -gt 262144 ]; then
+	echo "RE-CP-02 image exceeds its 256 KiB U-Boot partition; refusing to archive"
+	exit 1
+fi
 if [ ! -d "archive" ]; then
 	mkdir archive
 fi

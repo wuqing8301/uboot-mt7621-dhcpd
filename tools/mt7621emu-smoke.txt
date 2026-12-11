@@ -1,0 +1,15 @@
+# These commands execute in the guest. Flash writes affect only the RAM model.
+version
+bdinfo
+printenv bootcmd ethaddr
+mtdparts
+sf probe
+sf read 0x84000000 0x90000 0x40
+md.b 0x84000000 0x40
+setenv emu_test RE_CP_02_ENV_ROUNDTRIP
+saveenv
+setenv emu_test
+sf read 0x84000000 0x40000 0x10000
+env import -c 0x84000000 0x10000 emu_test
+printenv emu_test
+echo EMU_SMOKE_DONE

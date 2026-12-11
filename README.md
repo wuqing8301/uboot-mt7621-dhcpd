@@ -105,6 +105,8 @@ BOARD=board_name ./build.sh
 
 ## Board Parameters
 
+For the JDCloud RE-CP-02 profile, see [board configuration and build notes](doc/re-cp-02.md).
+
 **Flash Type**  
 NOR Flash / NAND Flash / NAND Flash with NMBM support
 

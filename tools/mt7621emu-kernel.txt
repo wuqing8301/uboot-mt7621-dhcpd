@@ -1,0 +1,2 @@
+iminfo 0xbfc90000
+echo EMU_KERNEL_CHECK_DONE

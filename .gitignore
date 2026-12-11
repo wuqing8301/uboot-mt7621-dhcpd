@@ -95,3 +95,4 @@ GTAGS
 *~
 \#*#
 configs/mt7621_build_defconfig
+/tools/__pycache__/

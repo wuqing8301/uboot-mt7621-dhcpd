@@ -1,9 +1,12 @@
 --flash NOR
 --mtdparts "256k(u-boot),64k(u-boot-env),256k(factory),-(firmware)"
 --model "JDCloud_RE-CP-02"
+--board-name "jdcloud_re-cp-02"
 --kernel-offset 0x90000
 --reset-pin 18
+--wps-pin 15
 --sysled-pin 6
+--sysled2-pin 7
 --cpufreq 880
 --ramfreq 1066
 --ddrparam DDR3-512MiB
